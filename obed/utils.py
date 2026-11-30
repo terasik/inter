@@ -27,32 +27,78 @@ import yaml
 from obed.yavault import get_plain_dumper,get_cipher_dumper,get_loader
 from obed.defs import DEF_PASSWD_LEN
 
-def convert_to_json(value, check_type=False, raise_error=False):
-    """ try to convert value to json
-    if it doesn't work and check_type is false return value.
+# decorators
 
-    when check_type is true, check of value type
-    will be performed. if type of value is not list or
-    dict raise TypeError
-  
+def open_at_first(f):
+    """ used to warn user, that new obejct
+    have to be created/opened
+    """
+    @wraps(f)
+    def inner(*args, **kwargs):
+        inst=args[0]
+        if inst.obj is not None:
+            return f(*args, **kwargs)
+        inst.warn("open/create new object at first")
+        return
+    return inner
+
+def close_at_first(f):
+    """ used to warn user, that current obejct 
+    have to be closed
+    """
+    @wraps(f)
+    def inner(*args, **kwargs):
+        inst=args[0]
+        if inst.obj is None:
+            return f(*args, **kwargs)
+        inst.warn("close your current object at first")
+        return
+    return inner
+
+def expand_user_s(f):
+    """ used to expand ~ in path strings
+        this shouldn't be used  
+    """
+    def inner(*args, **kwargs):
+        new_args=list(args)
+        try:
+            new_args[-1]=os.path.expanduser(args[-1])
+        except:
+            pass
+        return f(*new_args, **kwargs)
+    return inner
+
+def expand_user(path_arg="path"):
+    """ used to expand ~ in path strings 
+    """
+    def decor(f):
+        @wraps(f)
+        def inner(*args, **kwargs):
+            sign=signature(f)
+            bind=sign.bind(*args, **kwargs)
+            if path_arg in bind.arguments:
+                bind.arguments[path_arg]=os.path.expanduser(bind.arguments[path_arg])
+            if path_arg in bind.kwargs:
+                bind.arguments['kwargs'][path_arg]=os.path.expanduser(bind.arguments['kwargs'][path_arg])
+            return f(*bind.args, **bind.kwargs)
+        return inner
+    return decor
+
+def convert_to_json(value, raise_error=True):
+    """ try to convert value to json
+    if it doesn't work and raise_error is false return value
+    else raise an exception
+
     params:
         value: obj -> value that will be converted to json
-        check_type: bool -> if true check type of value.
-                        when type of value is not list,dict
-                        raise TypeError
-        raise_error: bool -> raise errors. will be automatically
-                        set to True if check_type is True
+        raise_error: bool -> raise errors
     """
-    if check_type:
-        raise_error=True
     try:
         js=json.loads(value)
-    except (json.JSONDecodeError, TypeError) as exc:
+    except Exception as exc:
         if raise_error:
-            raise ValueError(f"json error: {exc}") from exc
+            raise exc
         return value
-    if check_type and not isinstance(js, (list,dict)):
-        raise TypeError("json is not dict or list")
     return js
 
 @expand_user()
@@ -204,59 +250,3 @@ def sigterm_handler(signum, frame):
     handle_tty("restore")
 
 
-# decorators
-
-def open_at_first(f):
-    """ used to warn user, that new obejct
-    have to be created/opened
-    """
-    @wraps(f)
-    def inner(*args, **kwargs):
-        inst=args[0]
-        if inst.obj is not None:
-            return f(*args, **kwargs)
-        inst.warn("open/create new object at first")
-        return
-    return inner
-
-def close_at_first(f):
-    """ used to warn user, that current obejct 
-    have to be closed
-    """
-    @wraps(f)
-    def inner(*args, **kwargs):
-        inst=args[0]
-        if inst.obj is None:
-            return f(*args, **kwargs)
-        inst.warn("close your current object at first")
-        return
-    return inner
-
-def expand_user_s(f):
-    """ used to expand ~ in path strings
-        this shouldn't be used  
-    """
-    def inner(*args, **kwargs):
-        new_args=list(args)
-        try:
-            new_args[-1]=os.path.expanduser(args[-1])
-        except:
-            pass
-        return f(*new_args, **kwargs)
-    return inner
-
-def expand_user(path_arg="path"):
-    """ used to expand ~ in path strings 
-    """
-    def decor(f):
-        @wraps(f)
-        def inner(*args, **kwargs):
-            sign=signature(f)
-            bind=sign.bind(*args, **kwargs)
-            if path_arg in bind.arguments:
-                bind.arguments[path_arg]=os.path.expanduser(bind.arguments[path_arg])
-            if path_arg in bind.kwargs:
-                bind.arguments['kwargs'][path_arg]=os.path.expanduser(bind.arguments['kwargs'][path_arg])
-            return f(*bind.args, **bind.kwargs)
-        return inner
-    return decor

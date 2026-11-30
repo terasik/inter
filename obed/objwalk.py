@@ -1,11 +1,12 @@
 # test multiselecting objects with '*'
 __all__ = ["prep_obj", "completion_build"]
 import re
+import yaml
 from collections import namedtuple
 from functools import wraps
 from inspect import signature, isfunction, Signature, BoundArguments
 from copy import deepcopy
-from obed.yavault import VaultData as VaDa
+from obed.yavault import VaultData as VaDa, get_loader
 from obed.utils import convert_to_json
 
 # PrepObj used to describe elements of object. 
@@ -19,9 +20,16 @@ def _par_args_value(value, **kwargs):
     for actions like setval*, append*
     """
     sign=kwargs.get('sign')
+    bind=kwargs.get('bind')
+    obed_inst=bind.arguments.get("self")
     if "vault_id" in sign.parameters:
         return value
-    return convert_to_json(value)
+    if obed_inst.obj_type=="json":
+        return convert_to_json(value, False)
+    if obed_inst.obj_type=="yaml":
+        return yaml.load(value, Loader=get_loader())
+    obed_inst.pwarning("strange days.. return value as string")
+    return value
 
 def _par_args_vault_id(vault_id, **kwargs):
     """ handling vault-id in oact decorator

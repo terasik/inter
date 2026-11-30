@@ -23,7 +23,7 @@ from obed.utils import *
 from obed.argparsers import ObedArgParsers
 from obed.secrets import ObedVault
 from obed.yavault import VaultData, get_loader
-from obed.defs import VAULT_FORMAT_12
+from obed.defs import VAULT_FORMAT_12, DEF_WAIT_SEC, DEF_OBJ
 from rich.style import Style
 from rich.text import Text
 
@@ -57,6 +57,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         self.vault_data=VaultData.vault_data
         self._add_settables()
         self.obj_type=None
+        self._obed_ret=None
 
     def _add_settables(self):
         """ add possibility to set ansible
@@ -75,6 +76,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         self.obj=None
         self.changed=False
         self.obj_type=None  
+        self._obed_ret=None
     
     def object_choice_provider(self):
         """ returns elements path of object
@@ -93,26 +95,47 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         usage:
             version
         """
-        self.poutput(version('obed'))
+        v=version('obed')
+        self.poutput(v)
+        self._obed_ret=v
 
 
     ############# new ##########################
     @close_at_first
     def _new(self, args):
-        obj={}
+        obj=DEF_OBJ
         if args.json:
             if args.obj_str:
-                obj=convert_to_json(args.obj_str, True, True)
+                try:
+                    obj=convert_to_json(args.obj_str)
+                except json.JSONDecodeError as jexc:
+                    self.perror(f"converting to json failed with error: {jexc}")
+                    return
+                except Exception as oexc:
+                    self.perror(f"error (type={type(oexc).__name__}) while createing new json object: {oexc}")
+                    return
+            else:
+                self.pwarning(f"empty value provided. setting object to {DEF_OBJ}")
             self.obj_type="json"
         elif args.yaml:
             if args.obj_str:
-                obj=yaml.load(args.obj_str, Loader=get_loader())
+                try:
+                    obj=yaml.load(args.obj_str, Loader=get_loader())
+                except yaml.YAMLError as yexc:
+                    self.perror(f"converting to yaml failed with error: {yexc}")
+                    return
+                except Exception as oexc:
+                    self.perror(f"error (type={type(oexc).__name__}) while createing new yaml object: {oexc}")
+                    return
+            else:
+                self.pwarning(f"empty value provided. setting object to {DEF_OBJ}")
             self.obj_type="yaml"
         else:
-            self.pwarning("no info about obj type. setting new obj to json: {}")
-            self.obj_type="json"
+            self.perror("no info about obj type. please try again")
+            return 
         self.obj=obj
         self.changed=True
+        return True
     
     @cmd2.with_argparser(ObedArgParsers.new_parser)
     def do_new(self, args):
@@ -124,7 +147,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         example:
             new -j '{"a": [1, 2, "c"]}' - creating new dict json object
         """
-        self._new(args)
+        self._obed_ret=self._new(args)
 
 
     ############# open ##########################
@@ -142,17 +165,20 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             try:
                 obj=load_yaml(args.file[0])
                 if not isinstance(obj, (dict,list)):
-                    raise TypeError("yaml loaded object is not instance of list or dict")
+                    self.pwarning("yaml loaded object is not instance of list or dict")
                 self.obj_type="yaml"
                 self.psuccess("loaded file as yaml")
             except yaml.YAMLError as yexc:
                 self.perror(f"yaml loader failed with error: {yexc}")
-                raise TypeError("neither json nor yaml loaders has worked to open file: %s" % args.file[0])
+                #raise TypeError("neither json nor yaml loaders has worked to open file: %s" % args.file[0])
+                self.perror("neither json nor yaml loaders has worked to open file: %s" % args.file[0])
+                return 
         except Exception as oexc:
-            self.perror(f"error while opening file: {oexc}")
-            raise  
+            self.perror(f"error (type={type(oexc).__name__}) while opening file {args.file[0]}: {oexc}")
+            return
         self.wrk_file=args.file[0]
         self.obj=obj
+        return True
   
     @cmd2.with_argparser(ObedArgParsers.open_parser)
     def do_open(self, args):
@@ -160,7 +186,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         usage:
             open file     - load file as json
         """
-        self._open(args)
+        self._obed_ret=self._open(args)
 
     do_load=do_open
 
@@ -188,6 +214,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             self.perror("which type of object should be used to save this object...")
             return 
         self.changed=False
+        return file_to_write
       
     @cmd2.with_argparser(ObedArgParsers.save_parser)
     def do_save(self, args):
@@ -200,7 +227,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             if no '-t' option provided, self detected object type will be used
         """
         #print("save args: %s" % args)
-        self._save(args)
+        self._obed_ret=self._save(args)
 
 
     ##################### show hist ###################
@@ -227,6 +254,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
                 self.poutput("%s" % obj_dumps(self.obj_hist[_c], self.obj_type))
             except (ValueError, IndexError) as e:
                 self.pwarning(f"argument '{c}' is out of range or can't be converted to int. argument will be skipped")
+        self._obed_ret=None
 
     def complete_showhist(self, text, line, begidx, endidx):
         """ completion for print 
@@ -239,7 +267,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
     def _close_with_deco(self, args):
         """ wrapper for close with decorator
         """
-        self._close(args)
+        return self._close(args)
 
     def _close(self, args):
         """ close objects 
@@ -271,6 +299,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
                 self.perror("ambiguously answer. please call close again")
                 return 
         self._reset()
+        #return True
 
     @cmd2.with_argparser(ObedArgParsers.close_parser)
     def do_close(self, args):
@@ -280,7 +309,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             close -n      - close wthout saving
         """
         #self.poutput("close args %s" % args)
-        self._close_with_deco( args)
+        self._obed_ret=self._close_with_deco( args)
 
 
     ##################### quit,exit #####################
@@ -292,7 +321,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             quit -n       - exit without saving changes
             quit -h       - print help for quit/exit command
         """
-        self._close(args)
+        self._obed_ret=self._close(args)
         return True
 
     do_exit=do_quit
@@ -332,14 +361,16 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         usage:
             delete path [path ..]  - delete one or more object elements described by path
         """
+        changed=[]
         del_iter=args.elements if args.elements else [""]
         for e in del_iter:
-            self.delete_element(e)
-        self.changed=True
+           changed.append(self.delete_element(e))
+        self.changed=any(changed)
+        return self.changed
   
     @cmd2.with_argparser(ObedArgParsers.delete_parser)
     def do_delete(self, args):
-        self._delete(args)
+        self._obed_ret=self._delete(args)
 
     
     ###################### set_val ########################
@@ -352,6 +383,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         for ele in set_iter:
             changed.append(self.set_value(ele,value))
         self.changed=any(changed)
+        return self.changed
 
     @cmd2.with_argparser(ObedArgParsers.setval_parser)
     def do_setval(self, args):
@@ -361,7 +393,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             setval -h                             - show help for setval command
         """
         #self.poutput("setting %s to %s" % (args.elements, args.value[0]))
-        self._setval(args)
+        self._obed_ret=self._setval(args)
   
 
     ###################### set_vault_val ########################
@@ -375,13 +407,14 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             changed.append(self.set_value_vault(ele,value,args.vault_id))
         # was it really changed ?
         self.changed=any(changed)
+        return self.changed
 
     @cmd2.with_argparser(ObedArgParsers.setval_vault_parser)
     def do_setval_vault(self, args):
         """ set value of object element as vault
         """
         #self.poutput("setting %s to %s" % (args.elements, args.value[0]))
-        self._setval_vault(args)
+        self._obed_ret=self._setval_vault(args)
 
 
     ###################### append to list ########################
@@ -395,11 +428,12 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             for value in values:
                 changed.append(self.append_value(ele, value))
         self.changed=any(changed)
+        return self.changed
   
     @cmd2.with_argparser(ObedArgParsers.append_parser)
     def do_append(self, args):
         """ append value of object element """
-        self._append(args)
+        self._obed_ret=self._append(args)
 
 
     ###################### append vault to list ########################
@@ -413,11 +447,12 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             for value in values:
                 changed.append(self.append_value_vault(ele, value, args.vault_id))
         self.changed=any(changed)
+        return self.changed
   
     @cmd2.with_argparser(ObedArgParsers.append_vault_parser)
     def do_append_vault(self, args):
         """ append vault value of object element """
-        self._append_vault(args)
+        self._obed_ret=self._append_vault(args)
 
 
     ###################### vault ########################
@@ -425,7 +460,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
     def do_vault(self, args):
         """ handling of vault data
         """
-        self.handle_vault_args(args)
+        self._obed_ret=self.handle_vault_args(args)
 
 
     ################### compl test #######################
@@ -451,15 +486,19 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
                 try:
                     sec_to_sleep=int(arg)
                     if sec_to_sleep < 1:
-                        sec_to_sleep=1
+                        sec_to_sleep=DEF_WAIT_SEC
                     elif sec_to_sleep > 10:
+                        self.pwarning(f"max wait time is 10s")
                         sec_to_sleep=10
                 except:
-                    self.pwarning("can't convert arg '%s' to int" % arg)
-                    sec_to_sleep=1
+                    self.pwarning(f"can't convert arg '{arg}' to int. sleeping {DEF_WAIT_SEC}s")
+                    sec_to_sleep=DEF_WAIT_SEC
                 sleep(sec_to_sleep)
+                self._obed_ret=sec_to_sleep
         else:
-            sleep(1)
+            sleep(DEF_WAIT_SEC)
+            self._obed_ret=DEF_WAIT_SEC
+        
 
     ######################### restore ######################
     @open_at_first
@@ -475,8 +514,10 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             self.obj=deepcopy(self.obj_hist[hist_idx])
             self.obj_hist.append(curr_obj)
         except IndexError:
-            self.perror
+            self.perror(f"history index {hist_index} doesn't exist")
+            return 
         self.changed=True
+        return self.changed
 
     @cmd2.with_argparser(ObedArgParsers.restore_parser)
     def do_restore(self, args):
@@ -490,7 +531,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
                                     -1  -> last change
                                     -2  -> last-1 change
         """
-        self._restore(args)
+        self._obed_ret=self._restore(args)
 
 
     ######################### gen secret ######################
@@ -503,9 +544,10 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             gensec -c 3       - generate 3 passwords
             gensec -t         - generate one url safe token
         """
-        secs=gen_secrets(**vars(args))
-        for c, v in enumerate(secs):
-            self.poutput(v)
+        secrets=gen_secrets(**vars(args))
+        for c, s in enumerate(secrets):
+            self.poutput(s)
+        self._obed_ret=secrets
    
  
 def run():

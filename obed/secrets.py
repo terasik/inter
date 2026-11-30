@@ -26,30 +26,25 @@ class VaultData:
 class ObedVault():
     """ vault password """
   
-    #def vault_data_print(self, vault_ids=[]):
-    #   """ print vault ids
-    #    if no vault_ids provided print 
-    #    everything
-    #    """
-    #    if vault_ids:
-    #        for vid in vault_ids:
-    #            self.poutput("vault_id=%s, password=%s" % (vid, self.vault_data[vid]))
-    #    else:
-    #        for vid,pwd in self.vault_data.items():
-    #            self.poutput("vault_id=%s, password=%s" % (vid,pwd))
-
     def vault_data_print(self, args):
         """ print vault ids
         if no vault_ids provided print 
         everything
         """
+        ret=[]
         if args.vault_ids:
             for vid in args.vault_ids:
-                self.poutput("vault_id=%s, password=%s" % (vid, self.vault_data[vid]))
+                if vid in self.vault_data:
+                    self.poutput("vault_id=%s, password=%s" % (vid, self.vault_data[vid]))
+                    ret.append(True)
+                else:
+                    ret.append(False)
         else:
             for vid,pwd in self.vault_data.items():
                 self.poutput("vault_id=%s, password=%s" % (vid,pwd))
-
+            ret.append(True)
+        return any(ret)
+        
 
     def ask_vault_id_passwd(self, vid, try_cnt=3):
         """ function that read vault_id(vid) from stdin
@@ -61,60 +56,58 @@ class ObedVault():
                 self.pwarning("invalid or empty password")
                 continue
             return p
-        raise ValueError("invalid or empty password provided")
-
+        self.perror("invalid or empty password provided")
+        return
       
-    def check_and_set_vault_data(self, vid, ask_for_passwd=True):
+    def check_and_set_vault_data(self, vid):
         """ check if vault_id (vid) already exists
         and set/change password of this id
         """
         # if vvault id already exists in vault_data
         if vid in self.vault_choice_provider():
             # if vault_id already exists and has passwd
-            if self.vault_data[vid]:
-                self.poutput("vault_id=%s alread exists with password=%s" % (vid, self.vault_data[vid]))
-                if ask_for_passwd:
-                    i=self.read_input("change password for vault_id=%s ? " % vid,
-                            completion_mode=cmd2.CompletionMode.CUSTOM,
-                            choices=["yes", "no"])
-                    if re.match("yes|ja|y|j", i, re.I): 
-                        self.vault_data[vid]=self.ask_vault_id_passwd(vid)
-            # vault_id exists but without password
-            else:
-                self.poutput("vault_id=%s already exists, but without password" % (vid))
-                if ask_for_passwd:
-                    self.vault_data[vid]=self.ask_vault_id_passwd(vid)
+            self.poutput("vault_id=%s alread exists with password=%s" % (vid, self.vault_data[vid]))
+            i=self.read_input("change password for vault_id=%s ? " % vid,
+                    completion_mode=cmd2.CompletionMode.CUSTOM,
+                    choices=["yes", "no"])
+            if re.match("yes|ja|y|j", i, re.I):
+                p=self.ask_vault_id_passwd(vid)
+                if p:
+                    self.vault_data[vid]=p
+                    return True
+            return 
         # if vault id not in vault data
         else:
-            #self.vault_data[vid]=self.ask_vault_id_passwd(vid)
-            if ask_for_passwd:
-                self.poutput("vault_id=%s doen't exits. provide password" % vid)
-                p=self.ask_vault_id_passwd(vid)
-            else:
-                self.poutput("adding vault_id=%s without password" % vid)
-                p=""
-            self.vault_data.update({vid: p})
+            self.poutput("vault_id=%s doen't exits. provide password" % vid)
+            p=self.ask_vault_id_passwd(vid)
+            if p:
+                self.vault_data.update({vid: p})
+                return True
+            return
 
     def vault_data_delete(self, args):
         """ delete vault_id's
         """
+        ret=[]
         for vid in args.vault_ids:
             if vid in self.vault_data:
                 print(f"delete vid {vid}")
                 del self.vault_data[vid]
-                #del VaultData.vault_data[vid]
+                ret.append(True)
             else:
-                self.perror("vault_id '%s' doesn't exist" % vid)
+                self.perror(f"vault_id '{vid}' doesn't exist")
+        return any(ret)
 
 
     def vault_data_read(self, args):
         """ read passwords from stdin
         if no vault_ids provided ask also for vault_id names
         """
+        ret=[]
         # if vault_ids was provided
         if args.vault_ids:
             for vid in args.vault_ids:
-                self.check_and_set_vault_data(vid)
+                ret.append(self.check_and_set_vault_data(vid))
         # no vault_id provided
         else:
             self.poutput("no vault_ids was provided. asking for vault_ids and their passwords\n"
@@ -125,14 +118,16 @@ class ObedVault():
                             completion_mode=cmd2.CompletionMode.CUSTOM,
                             choices=vault_id_choices)
                     if vid in vault_id_choices:
-                        break
+                        self.pwarning(f"'{vid}' already exists")
                     elif re.match(vault_id_rgx, vid):
                         self.check_and_set_vault_data(vid)
+                        ret.append(True)
                     else:
-                        self.perror("vault id %s doesn't match regex %s. provide new vault id" %
-                        (vid, vault_id_rgx))
+                        self.perror(f"vault id {vid} doesn't match regex {vault_id_rgx}. provide new vault id")
             except KeyboardInterrupt:
                 self.poutput("stop the mystery vault id asking train")
+        return any(ret)
+          
 
 
     def vault_data_load_file(self, args):
@@ -142,26 +137,31 @@ class ObedVault():
         ...
         vault_id_N = password_N
         """
-        with open(args.load_file[0]) as f:
-            lines=f.readlines()
-        for cnt,line in enumerate(lines):
-            line=line.strip()
-            # empty line
-            if not line:
-                continue
-            #  comments
-            if re.search(r'^\s*[#;]', line):
-                continue
-            r=re.match(rf'^\s*(?P<vault_id>{vault_id_rgx})\s*=\s*(?P<passwd>[^\s"\']+)\s*$', line)
-            if r:
-                vid=r.group("vault_id")
-                passwd=r.group("passwd")
-                #self.poutput(" line %s -> ok vid=%s password=%s" % (cnt, vid, passwd))
-                if vid in self.vault_data and self.vault_data[vid]!=passwd:
-                    self.pwarning("overwriting vault id %s" % vid) 
-                self.vault_data.update({vid: passwd})
-            else:
-                self.pwarning("ignoring line %s (%s)" %(cnt,line))
+        try:
+            with open(args.load_file[0]) as f:
+                lines=f.readlines()
+            for cnt,line in enumerate(lines):
+                line=line.strip()
+                # empty line
+                if not line:
+                    continue
+                #  comments
+                if re.search(r'^\s*[#;]', line):
+                    continue
+                r=re.match(rf'^\s*(?P<vault_id>{vault_id_rgx})\s*=\s*(?P<passwd>[^\s"\']+)\s*$', line)
+                if r:
+                    vid=r.group("vault_id")
+                    passwd=r.group("passwd")
+                    #self.poutput(" line %s -> ok vid=%s password=%s" % (cnt, vid, passwd))
+                    if vid in self.vault_data and self.vault_data[vid]!=passwd:
+                        self.pwarning("overwriting vault id %s" % vid) 
+                    self.vault_data.update({vid: passwd})
+                else:
+                    self.pwarning("ignoring line %s (%s)" %(cnt,line))
+            return True
+        except Exception as exc:
+            self.perror(f"error ({type(exc).__name__}) while loading vault file:: {exc}")
+            return
 
 
     def handle_vault_args(self, args):
@@ -170,13 +170,15 @@ class ObedVault():
         if -l option provided load file
         if no of both options, set only vault_ids
         """
+        ret=[]
         for action in ["read", "load_file", "delete", "print"]:
             if getattr(args, action, None):
-                getattr(self, f"vault_data_{action}")(args)
-                break
+                return getattr(self, f"vault_data_{action}")(args)
         else:
             for vid in args.vault_ids:
-                self.check_and_set_vault_data(vid, False)
+                ret.append(self.check_and_set_vault_data(vid, False))
+            return any(ret)
+                
         
 
     
