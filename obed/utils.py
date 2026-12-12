@@ -9,7 +9,7 @@ __all__ = ["convert_to_json", "load_json", "obj_dumps",
             "load_yaml", "dump_json", "dump_yaml",
             "gen_secrets", "handle_examples", "handle_tty",
             "sigterm_handler", "open_at_first", "close_at_first", 
-            "expand_user"]
+            "expand_user", "save_args"]
 
 import os
 import re
@@ -53,6 +53,18 @@ def close_at_first(f):
             return f(*args, **kwargs)
         inst.warn("close your current object at first")
         return
+    return inner
+
+def save_args(f):
+    @wraps(f)
+    def inner(*args, **kwargs):
+        inst=args[0]
+        #print("save args:", args)
+        if len(args) > 1:
+            inst._cmd_args=args[1]
+        else:
+            inst._cmd_args=None
+        return f(*args, **kwargs)
     return inner
 
 def expand_user_s(f):

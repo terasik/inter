@@ -10,6 +10,7 @@ import jmespath
 from obed.utils import convert_to_json
 from obed.yavault import YamlVault
 from obed.objwalk import prep_obj,completion_build, oact
+from obed.defs import DEF_OBJ
 
 
 
@@ -138,8 +139,9 @@ class ObjAction(cmd2.Cmd):
         changed=[False]
         for p in opath:
             if p.key!='':
-                del p.parent[p.key]
-                changed.append(True)
+                if p.key in p.parent:
+                    del p.parent[p.key]
+                    changed.append(True)
             else:
                 self.pwarning(f"setting whole object to empty dict")
                 self.obj={}

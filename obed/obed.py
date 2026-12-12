@@ -58,6 +58,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         self._add_settables()
         self.obj_type=None
         self._obed_ret=None
+        self._cmd_args=None
 
     def _add_settables(self):
         """ add possibility to set ansible
@@ -77,6 +78,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         self.changed=False
         self.obj_type=None  
         self._obed_ret=None
+        self._cmd_args=None
     
     def object_choice_provider(self):
         """ returns elements path of object
@@ -103,7 +105,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
     ############# new ##########################
     @close_at_first
     def _new(self, args):
-        obj=DEF_OBJ
+        obj={}
         if args.json:
             if args.obj_str:
                 try:
@@ -112,7 +114,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
                     self.perror(f"converting to json failed with error: {jexc}")
                     return
                 except Exception as oexc:
-                    self.perror(f"error (type={type(oexc).__name__}) while createing new json object: {oexc}")
+                    self.perror(f"error (type={type(oexc).__name__}) while creating new json object: {oexc}")
                     return
             else:
                 self.pwarning(f"empty value provided. setting object to {DEF_OBJ}")
@@ -125,7 +127,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
                     self.perror(f"converting to yaml failed with error: {yexc}")
                     return
                 except Exception as oexc:
-                    self.perror(f"error (type={type(oexc).__name__}) while createing new yaml object: {oexc}")
+                    self.perror(f"error (type={type(oexc).__name__}) while creating new yaml object: {oexc}")
                     return
             else:
                 self.pwarning(f"empty value provided. setting object to {DEF_OBJ}")
@@ -135,6 +137,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
             return 
         self.obj=obj
         self.changed=True
+        print
         return True
     
     @cmd2.with_argparser(ObedArgParsers.new_parser)
@@ -386,6 +389,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         return self.changed
 
     @cmd2.with_argparser(ObedArgParsers.setval_parser)
+    @save_args
     def do_setval(self, args):
         """ set value of json  object element(s)
         usage:
@@ -410,6 +414,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         return self.changed
 
     @cmd2.with_argparser(ObedArgParsers.setval_vault_parser)
+    @save_args
     def do_setval_vault(self, args):
         """ set value of object element as vault
         """
@@ -431,6 +436,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         return self.changed
   
     @cmd2.with_argparser(ObedArgParsers.append_parser)
+    @save_args
     def do_append(self, args):
         """ append value of object element """
         self._obed_ret=self._append(args)
@@ -450,6 +456,7 @@ class Obed(ObjAction, ObedArgParsers, ObedVault):
         return self.changed
   
     @cmd2.with_argparser(ObedArgParsers.append_vault_parser)
+    @save_args
     def do_append_vault(self, args):
         """ append vault value of object element """
         self._obed_ret=self._append_vault(args)

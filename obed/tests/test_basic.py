@@ -4,7 +4,7 @@ import json
 import pytest
 import cmd2
 from obed.obed import Obed
-from obed.defs import DEF_OBJ
+from obed.defs import DEF_OBJ,DEF_PASSWD_LEN
 
 from defs import *
 
@@ -111,19 +111,105 @@ class TestNew:
         assert obed_inst.obj is None
         assert not obed_inst.changed
 
+
 class TestSetval:
+
+    def _get_val(self, key):
+        p=obed_inst.get_value(key)
+        return p[0]
+
+    @pytest.mark.parametrize("obj_type", ["json","yaml"])
     @pytest.mark.parametrize("para", PARA_SETVAL_NORM)
-    def test_setval_norm(self, para):
+    def test_setval_norm(self, obj_type, para):
         obed_inst.do_close("-n")
-        obed_inst.do_load(JDF)
+        obed_inst.do_load(JDF if obj_type=="json" else YDF)
         obed_inst.do_setval(f"{para.key} -v {para.value}")
         assert obed_inst.obj==para.expected, "setval norm: obed_inst.obj is different than expected"
         assert obed_inst.changed==para.changed, "setval norm: obed_inst.changed is different than expected"
         
+    @pytest.mark.parametrize("obj_type", ["json","yaml"])
     @pytest.mark.parametrize("para", PARA_SETVAL_WILD)
-    def test_setval_wild(self, para):
+    def test_setval_wild(self, obj_type,para):
         obed_inst.do_close("-n")
-        obed_inst.do_load(JDF)
+        obed_inst.do_load(JDF if obj_type=="json" else YDF)
         obed_inst.do_setval(f"{para.key} -v {para.value}")
         assert obed_inst.obj==para.expected, "setval wild: obed_inst.obj is different than expected"
         assert obed_inst.changed==para.changed, "setval wild: obed_inst.changed is different than expected"
+
+    @pytest.mark.parametrize("obj_type", ["json","yaml"])
+    @pytest.mark.parametrize("para", PARA_SETVAL_TAKE)
+    def test_setval_take(self, obj_type, para):
+        obed_inst.do_close("-n")
+        obed_inst.do_load(JDF if obj_type=="json" else YDF)
+        obed_inst.do_setval(f"{para.key} -t {para.value}")
+        assert obed_inst.obj==para.expected, "setval take: obed_inst.obj is different than expected"
+        assert obed_inst.changed==para.changed, "setval take: obed_inst.changed is different than expected"
+        #assert obed_inst.c==para.changed, "setval take: obed_inst.changed is different than expected"
+   
+    @pytest.mark.parametrize("obj_type", ["json","yaml"])
+    @pytest.mark.parametrize("key,plen", SETVAL_GENSEC)
+    def test_setval_gensec(self, obj_type, key, plen): 
+        obed_inst.do_close("-n")
+        obed_inst.do_load(JDF if obj_type=="json" else YDF)
+        obed_inst.do_setval(f"{key} -g -l {plen}" if plen else f"{key} -g")
+        assert obed_inst.changed, "setval gensec: obed_inst.changed is not true"
+        assert len(self._get_val(key))==plen if plen else len(self._get_val(key))==DEF_PASSWD_LEN, "setval gensec: length of password is different than expected"
+        
+    @pytest.mark.xfail(raises=cmd2.exceptions.Cmd2ArgparseError)
+    @pytest.mark.parametrize("obj_type", ["json","yaml"])
+    @pytest.mark.parametrize("opt", ["a -g -t by", "a -v tr -g", "a -t by -v tr"])
+    def test_setval_mut_exc_opts_fail(self, obj_type, opt):
+        obed_inst.do_close("-n")
+        obed_inst.do_load(JDF if obj_type=="json" else YDF)
+        obed_inst.do_setval(opt)
+        assert not obed_inst.changed
+
+class TestDelete:
+    @pytest.mark.parametrize("obj_type", ["json","yaml"])
+    @pytest.mark.parametrize("para", PARA_DELETE)
+    def test_delete(self, obj_type, para):
+        obed_inst.do_close("-n")
+        obed_inst.do_load(JDF if obj_type=="json" else YDF)
+        obed_inst.do_delete(f"{para.key}")
+        assert obed_inst.obj==para.expected, "delete: obed_inst.obj is different than expected"
+        assert obed_inst.changed==para.changed, "delete: obed_inst.changed is different than expected"
+
+class TestAppend:
+    @pytest.mark.parametrize("obj_type", ["json","yaml"])
+    @pytest.mark.parametrize("para", PARA_APPEND_WHOLE)
+    def test_append_whole(self, obj_type, para):
+        obed_inst.do_close("-n")
+        obed_inst.do_load(JLF if obj_type=="json" else YLF)
+        obed_inst.do_append(f"{para.key} -v {para.value}")
+        assert obed_inst.obj==para.expected, "append whole: obed_inst.obj is different than expected"
+        assert obed_inst.changed==para.changed, "append whole: obed_inst.changed is different than expected"
+        
+    @pytest.mark.parametrize("obj_type", ["json","yaml"])
+    @pytest.mark.parametrize("para", PARA_APPEND_SOME)
+    def test_append_some(self, obj_type, para):
+        obed_inst.do_close("-n")
+        obed_inst.do_load(JDF if obj_type=="json" else YDF)
+        obed_inst.do_append(f"{para.key} -v {para.value}")
+        assert obed_inst.obj==para.expected, "append whole: obed_inst.obj is different than expected"
+        assert obed_inst.changed==para.changed, "append whole: obed_inst.changed is different than expected"
+
+    @pytest.mark.parametrize("obj_type", ["json","yaml"])
+    @pytest.mark.parametrize("para", PARA_APPEND_TAKE)
+    def test_append_take(self, obj_type, para):
+        obed_inst.do_close("-n")
+        obed_inst.do_load(JDF if obj_type=="json" else YDF)
+        obed_inst.do_append(f"{para.key} -t {para.value}")
+        assert obed_inst.obj==para.expected, "append take: obed_inst.obj is different than expected"
+        assert obed_inst.changed==para.changed, "append take: obed_inst.changed is different than expected"
+
+    @pytest.mark.parametrize("obj_type", ["json","yaml"])
+    @pytest.mark.parametrize("cnt,plen", APPEND_GENSEC)
+    def test_append_gensec(self, obj_type, cnt, plen):
+        obed_inst.do_close("-n")
+        obed_inst.do_load(JLF if obj_type=="json" else YLF)
+        opts_cnt=f"-g -c {cnt}" if cnt else "-g"
+        opts_plen=f" -l {plen}" if plen else "" 
+        obed_inst.do_append(opts_cnt+opts_plen)
+        assert obed_inst.changed, "append gensec: obed_inst.changed is not true"
+        assert len(obed_inst.obj) == len(LO)+cnt if cnt is not None else len(obed_inst.obj) == len(LO)+1 , "append gensec: obed_inst.obj length is different than expected"
+

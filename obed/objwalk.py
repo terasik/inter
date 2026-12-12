@@ -6,8 +6,10 @@ from collections import namedtuple
 from functools import wraps
 from inspect import signature, isfunction, Signature, BoundArguments
 from copy import deepcopy
+from argparse import Namespace as NaSp
 from obed.yavault import VaultData as VaDa, get_loader
 from obed.utils import convert_to_json
+
 
 # PrepObj used to describe elements of object. 
 # PrepObj will be used for better handling of commands like setval, append
@@ -17,13 +19,18 @@ PrepObj=namedtuple('PrepObj', 'value, key, parent', defaults=("",{}))
 
 def _par_args_value(value, **kwargs):
     """ handling value in oact decorator
-    for actions like setval*, append*
+for actions like setval*, append*
     """
     sign=kwargs.get('sign')
     bind=kwargs.get('bind')
     obed_inst=bind.arguments.get("self")
+    #print(vars(obed_inst))
+    #print(vars(obed_inst._command_parsers))
     if "vault_id" in sign.parameters:
         return value
+    if obed_inst._cmd_args is not None and isinstance(obed_inst._cmd_args, NaSp):
+        if hasattr(obed_inst._cmd_args, "take_from") and obed_inst._cmd_args.take_from:
+            return value
     if obed_inst.obj_type=="json":
         return convert_to_json(value, False)
     if obed_inst.obj_type=="yaml":
